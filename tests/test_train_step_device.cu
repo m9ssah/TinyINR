@@ -69,14 +69,10 @@ void parity(LossMode mode) {
     zeroGrad(cpu);
     mlpBackward(cpu, forward.cache, loss.output_gradient);
     sgdStep(cpu, 0.01f);
-    StageTimings timing{};
     const float host_loss = gpuTrainStep(host, mode, features, targets,
-        flow ? &z0 : nullptr, flow ? &t : nullptr, 0.01f, &timing);
-    check(std::isfinite(timing.step_ms) && timing.step_ms >= 0,
-          "Invalid wrapper timing");
+        flow ? &z0 : nullptr, flow ? &t : nullptr, 0.01f);
     const auto result = gpuTrainStepDevice(device, mode, df, dy,
-        flow ? dz : nullptr, flow ? dt : nullptr, 0.01f,
-        step == 0 ? &timing : nullptr);
+        flow ? dz : nullptr, flow ? dt : nullptr, 0.01f);
     float sum;
     cuda_d2h(&sum, result.loss_sum, 1);
     near(host_loss, loss.loss);

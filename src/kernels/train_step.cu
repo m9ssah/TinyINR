@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <limits>
-#include <memory>
 #include <stdexcept>
 
 #include "kernel/cicfm.cuh"
@@ -11,7 +10,7 @@
 #include "kernel/mlp_backward.cuh"
 #include "kernel/mlp_forward.cuh"
 #include "kernel/mse.cuh"
-#include "kernel/sgd.cuh"
+#include "optim/sgd.cuh"
 
 namespace {
 
@@ -169,28 +168,37 @@ void freeGpuTrainContext(GpuTrainContext &ctx) {
   ctx = GpuTrainContext{};
 }
 
+// shared part of training: zero grads, forward, MSE loss, and gradient against
+// loss_target, backward. data movement & optimizer are what set gpuTrainStep
+// and gpuTrainStepResident apart.
+static void forwardLossBackward(GpuTrainContext &ctx,
+                                const float *loss_target) {
+  gpuZeroGrad(ctx.mlp);
+  gpuMlpForward(ctx.mlp, ctx.cache);
+  gpuMseLossAndGrad(ctx.cache.output, loss_target, ctx.d_loss,
+                    ctx.cache.grad_output, ctx.rows * ctx.channels);
+  gpuMlpBackward(ctx.mlp, ctx.cache);
+}
+
 float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
                    const Tensor &targets, const Tensor *z0, const Tensor *t,
-                   float lr, StageTimings *timings) {
+                   float lr) {
   validateStep(ctx, mode, lr, z0 != nullptr, t != nullptr);
   validateHostInputs(ctx, features, targets, z0, t);
-  std::unique_ptr<GpuTimer> timer;
-  if (timings) { timer.reset(new GpuTimer); timer->start(); }
   cuda_h2d(ctx.d_features, features.data(), features.numel());
   cuda_h2d(ctx.d_targets, targets.data(), targets.numel());
   if (z0) cuda_h2d(ctx.d_z0, z0->data(), z0->numel());
   if (t) cuda_h2d(ctx.d_t, t->data(), t->numel());
   const auto result = gpuTrainStepDevice(ctx, mode, ctx.d_features, ctx.d_targets,
-      z0 ? ctx.d_z0 : nullptr, t ? ctx.d_t : nullptr, lr, timings);
+      z0 ? ctx.d_z0 : nullptr, t ? ctx.d_t : nullptr, lr);
   float loss;
   cuda_d2h(&loss, result.loss_sum, 1);
-  if (timings) { timer->stop(); timings->step_ms = timer->elapsed_ms(); }
   return loss / static_cast<float>(ctx.rows * ctx.channels);
 }
 
 GpuTrainStepResult gpuTrainStepDevice(GpuTrainContext &ctx, LossMode mode,
     const float *features, const float *targets, const float *z0, const float *t,
-    float lr, StageTimings *timings) {
+    float lr) {
   validateStep(ctx, mode, lr, z0 != nullptr, t != nullptr);
   requireDevicePointer(ctx.cache.input);
   requireDevicePointer(features);
@@ -199,13 +207,6 @@ GpuTrainStepResult gpuTrainStepDevice(GpuTrainContext &ctx, LossMode mode,
   if (t) requireDevicePointer(t);
   const int rows = ctx.rows;
   const int out_count = rows * ctx.channels;
-  std::unique_ptr<GpuTimer> step_timer, stage_timer;
-  if (timings) {
-    *timings = StageTimings{};
-    step_timer.reset(new GpuTimer);
-    stage_timer.reset(new GpuTimer);
-    step_timer->start();
-  }
 
   CUDA_CHECK(cudaMemset(ctx.d_status, 0, sizeof(int)));
   checkValues(ctx, features, rows * ctx.feature_dim);
@@ -216,15 +217,8 @@ GpuTrainStepResult gpuTrainStepDevice(GpuTrainContext &ctx, LossMode mode,
 
   const float *loss_target = targets;
   if (mode == LossMode::CICFM) {
-    if (timings) stage_timer->start();
-    cicfm_assembly_kernel<<<compute_grid_size(rows), THREADS_PER_BLOCK>>>(
-        features, z0, targets, t, ctx.d_zt, ctx.d_velocity, ctx.cache.input,
-        rows, ctx.feature_dim, ctx.channels);
-    CUDA_CHECK_LAST_ERROR();
-    if (timings) {
-      stage_timer->stop();
-      timings->assembly_ms = stage_timer->elapsed_ms();
-    }
+    gpuCicfmAssembly(features, z0, targets, t, ctx.d_zt, ctx.d_velocity,
+                     ctx.cache.input, rows, ctx.feature_dim, ctx.channels);
     loss_target = ctx.d_velocity;
     checkValues(ctx, ctx.cache.input, rows * ctx.mlp.layers[0].in_dim);
     checkValues(ctx, loss_target, out_count);
@@ -233,34 +227,7 @@ GpuTrainStepResult gpuTrainStepDevice(GpuTrainContext &ctx, LossMode mode,
     CUDA_CHECK(cudaMemcpyAsync(ctx.cache.input, features,
         size_t(rows) * ctx.feature_dim * sizeof(float), cudaMemcpyDeviceToDevice));
   }
-  gpuZeroGrad(ctx.mlp);
-
-  if (timings) stage_timer->start();
-  gpuMlpForward(ctx.mlp, ctx.cache);
-  if (timings) {
-    stage_timer->stop();
-    timings->forward_ms = stage_timer->elapsed_ms();
-    stage_timer->start();
-  }
-
-  CUDA_CHECK(cudaMemset(ctx.d_loss, 0, sizeof(float)));
-  mse_loss_kernel<<<compute_grid_size(out_count), THREADS_PER_BLOCK>>>(
-      ctx.cache.output, loss_target, ctx.d_loss, out_count);
-  CUDA_CHECK_LAST_ERROR();
-  mse_grad_kernel<<<compute_grid_size(out_count), THREADS_PER_BLOCK>>>(
-      ctx.cache.output, loss_target, ctx.cache.grad_output, out_count);
-  CUDA_CHECK_LAST_ERROR();
-  if (timings) {
-    stage_timer->stop();
-    timings->loss_ms = stage_timer->elapsed_ms();
-    stage_timer->start();
-  }
-
-  gpuMlpBackward(ctx.mlp, ctx.cache);
-  if (timings) {
-    stage_timer->stop();
-    timings->backward_ms = stage_timer->elapsed_ms();
-  }
+  forwardLossBackward(ctx, loss_target);
   checkValues(ctx, ctx.cache.output, out_count);
   checkValues(ctx, ctx.d_loss, 1);
   for (const auto &layer : ctx.mlp.layers) {
@@ -275,9 +242,36 @@ GpuTrainStepResult gpuTrainStepDevice(GpuTrainContext &ctx, LossMode mode,
   // All layers must validate before any parameter is updated.
   requireValidStatus(ctx);
   gpuSgdStep(ctx.mlp, lr);
-  if (timings) {
-    step_timer->stop();
-    timings->step_ms = step_timer->elapsed_ms();
-  }
   return {ctx.cache.output, loss_target, ctx.d_loss};
+}
+
+void gpuUploadTrainData(GpuTrainContext &ctx, const Tensor &features,
+                        const Tensor &targets) {
+  const size_t feature_count = static_cast<size_t>(ctx.rows) * ctx.feature_dim;
+  const size_t target_count = static_cast<size_t>(ctx.rows) * ctx.channels;
+
+  if (ctx.mlp.layers[0].in_dim != ctx.feature_dim) {
+    throw std::invalid_argument(
+        "gpuUploadTrainData: model input width != feature_dim (MSE only)");
+  }
+  if (static_cast<size_t>(features.numel()) != feature_count ||
+      static_cast<size_t>(targets.numel()) != target_count) {
+    throw std::invalid_argument(
+        "gpuUploadTrainData: features/targets don't match context shape");
+  }
+
+  cuda_h2d(ctx.cache.input, features.data(), feature_count);
+  cuda_h2d(ctx.d_targets, targets.data(), target_count);
+}
+
+void gpuTrainStepResident(GpuTrainContext &ctx, GpuAdamW &adamw,
+                          const AdamWConfig &cfg) {
+  forwardLossBackward(ctx, ctx.d_targets);
+  gpuAdamWStep(ctx.mlp, adamw, cfg);
+}
+
+float gpuReadLoss(const GpuTrainContext &ctx) {
+  float loss_sum = 0.0f;
+  cuda_d2h(&loss_sum, ctx.d_loss, 1);
+  return loss_sum / static_cast<float>(ctx.rows * ctx.channels);
 }

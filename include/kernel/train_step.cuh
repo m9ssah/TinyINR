@@ -1,5 +1,6 @@
 #pragma once
-#include "gpu_mlp.cuh"
+#include "nn/gpu_mlp.cuh"
+#include "optim/adamw.cuh"
 #include "training/loss.h"
 
 struct GpuTrainContext {
@@ -21,19 +22,19 @@ struct GpuTrainContext {
 GpuTrainContext createGpuTrainContext(const Mlp &model, const MlpConfig &config,
                                       int rows, int feature_dim, int channels);
 
-void freeGpuTrainContext(GpuTrainContext &ctx);
+void gpuUploadTrainData(GpuTrainContext &ctx, const Tensor &features,
+                        const Tensor &targets);
 
-struct StageTimings {
-  float assembly_ms; // CICFM only; 0 for MSE
-  float forward_ms;
-  float loss_ms;     // mse_loss + mse_grad kernels
-  float backward_ms; // gpuMlpBackward
-  float step_ms;     // gpuTrainStep
-};
+void gpuTrainStepResident(GpuTrainContext &ctx, GpuAdamW &adamw,
+                          const AdamWConfig &cfg);
+
+float gpuReadLoss(const GpuTrainContext &ctx);
+
+void freeGpuTrainContext(GpuTrainContext &ctx);
 
 float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
                    const Tensor &targets, const Tensor *z0, const Tensor *t,
-                   float lr, StageTimings *timings = nullptr);
+                   float lr);
 
 // Views remain valid until the next step or context destruction. For MSE,
 // loss_target borrows the caller's targets and has the same lifetime requirement.
@@ -51,4 +52,4 @@ struct GpuTrainStepResult {
 // Performs small status readbacks, but no input uploads or loss download.
 GpuTrainStepResult gpuTrainStepDevice(GpuTrainContext &ctx, LossMode mode,
     const float *features, const float *targets, const float *z0, const float *t,
-    float lr, StageTimings *timings = nullptr);
+    float lr);
