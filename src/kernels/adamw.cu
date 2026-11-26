@@ -39,7 +39,8 @@ __global__ void adam_bias_kernel(float *d_b, const float *d_grad, float *d_m,
   d_b[idx] = adamwUpdate(d_b[idx], d_grad[idx], &d_m[idx], &d_v[idx], p, 1.0f);
 }
 
-void gpuAdamWStep(GpuMlp &mlp, GpuAdamW &adamw, const AdamWConfig &cfg) {
+void gpuAdamWStep(GpuMlp &mlp, GpuAdamW &adamw, const AdamWConfig &cfg,
+                  cudaStream_t stream) {
   adamw.step++;
 
   AdamWStepParams p;
@@ -60,12 +61,12 @@ void gpuAdamWStep(GpuMlp &mlp, GpuAdamW &adamw, const AdamWConfig &cfg) {
     const int w_count = layer.in_dim * layer.out_dim;
     const int b_count = layer.out_dim;
 
-    adam_weight_kernel<<<compute_grid_size(w_count), THREADS_PER_BLOCK>>>(
+    adam_weight_kernel<<<compute_grid_size(w_count), THREADS_PER_BLOCK, 0, stream>>>(
         layer.weight, layer.weight_T, layer.grad_weight, state.m_w, state.v_w,
         p, layer.in_dim, layer.out_dim);
     CUDA_CHECK_LAST_ERROR();
 
-    adam_bias_kernel<<<compute_grid_size(b_count), THREADS_PER_BLOCK>>>(
+    adam_bias_kernel<<<compute_grid_size(b_count), THREADS_PER_BLOCK, 0, stream>>>(
         layer.bias, layer.grad_bias, state.m_b, state.v_b, p, b_count);
     CUDA_CHECK_LAST_ERROR();
   }

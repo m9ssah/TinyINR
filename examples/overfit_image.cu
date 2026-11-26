@@ -98,7 +98,7 @@ void overfitImage(const Options &o) {
   Tensor features =
       fourierEmbedding(batch.coordinates().reshape({rows, batch.coord_dim()}),
                        o.num_frequencies);
-  const int feature_dim = static_cast<int>(features.shape()[1]);
+  const int feature_dim = int64t_to_int(features.shape()[1]);
   MlpConfig cfg = makeBaselineMlpConfig(feature_dim, img.channels);
   Mlp model = createMlp(cfg, o.seed);
   GpuTrainContext ctx =

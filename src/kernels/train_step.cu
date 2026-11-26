@@ -25,6 +25,7 @@ GpuTrainContext createGpuTrainContext(const Mlp &model, const MlpConfig &config,
   ctx.rows = rows;
   ctx.feature_dim = feature_dim;
   ctx.channels = channels;
+  CUDA_CHECK(cudaStreamCreate(&ctx.stream));
   return ctx;
 }
 
@@ -38,6 +39,7 @@ void freeGpuTrainContext(GpuTrainContext &ctx) {
   cudaFree(ctx.d_zt);
   cudaFree(ctx.d_velocity);
   cudaFree(ctx.d_loss);
+  cudaStreamDestroy(ctx.stream);
 }
 
 // shared part of training: zero grads, forward, MSE loss, and gradient against
@@ -45,11 +47,11 @@ void freeGpuTrainContext(GpuTrainContext &ctx) {
 // and gpuTrainStepResident apart.
 static void forwardLossBackward(GpuTrainContext &ctx,
                                 const float *loss_target) {
-  gpuZeroGrad(ctx.mlp);
-  gpuMlpForward(ctx.mlp, ctx.cache);
+  gpuZeroGrad(ctx.mlp, ctx.stream);
+  gpuMlpForward(ctx.mlp, ctx.cache, ctx.stream);
   gpuMseLossAndGrad(ctx.cache.output, loss_target, ctx.d_loss,
-                    ctx.cache.grad_output, ctx.rows * ctx.channels);
-  gpuMlpBackward(ctx.mlp, ctx.cache);
+                    ctx.cache.grad_output, ctx.rows * ctx.channels, ctx.stream);
+  gpuMlpBackward(ctx.mlp, ctx.cache, ctx.stream);
 }
 
 float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
@@ -69,7 +71,7 @@ float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
     cuda_h2d(ctx.d_t, t->data(), static_cast<size_t>(rows));
     gpuCicfmAssembly(ctx.d_features, ctx.d_z0, ctx.d_targets, ctx.d_t, ctx.d_zt,
                      ctx.d_velocity, ctx.cache.input, rows, ctx.feature_dim,
-                     ctx.channels);
+                     ctx.channels, ctx.stream);
     loss_target = ctx.d_velocity;
   } else {
     assert(z0 == nullptr && t == nullptr);
@@ -78,7 +80,7 @@ float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
   }
 
   forwardLossBackward(ctx, loss_target);
-  gpuSgdStep(ctx.mlp, lr);
+  gpuSgdStep(ctx.mlp, lr, ctx.stream);
   return gpuReadLoss(ctx);
 }
 
@@ -104,7 +106,7 @@ void gpuUploadTrainData(GpuTrainContext &ctx, const Tensor &features,
 void gpuTrainStepResident(GpuTrainContext &ctx, GpuAdamW &adamw,
                           const AdamWConfig &cfg) {
   forwardLossBackward(ctx, ctx.d_targets);
-  gpuAdamWStep(ctx.mlp, adamw, cfg);
+  gpuAdamWStep(ctx.mlp, adamw, cfg, ctx.stream);
 }
 
 float gpuReadLoss(const GpuTrainContext &ctx) {

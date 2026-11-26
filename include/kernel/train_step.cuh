@@ -16,6 +16,7 @@ struct GpuTrainContext {
   int rows;
   int feature_dim;
   int channels;
+  cudaStream_t stream;
 };
 
 GpuTrainContext createGpuTrainContext(const Mlp &model, const MlpConfig &config,

@@ -1,7 +1,10 @@
 #pragma once
 
 #include <cuda_runtime.h>
+#include <limits>
 #include <math.h>
+#include <stdexcept>
+#include <string>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -51,6 +54,15 @@ inline void cuda_h2d(float *d_dst, const float *h_src, size_t count) {
 inline void cuda_d2h(float *h_dst, const float *d_src, size_t count) {
   CUDA_CHECK(
       cudaMemcpy(h_dst, d_src, count * sizeof(float), cudaMemcpyDeviceToHost));
+}
+
+inline int int64t_to_int(int64_t in, const char *name = "value") {
+  if (in > std::numeric_limits<int>::max() ||
+      in < std::numeric_limits<int>::min()) {
+    throw std::overflow_error(std::string(name) + " = " + std::to_string(in) +
+                              " does not fit in int");
+  }
+  return static_cast<int>(in);
 }
 
 inline bool check_parity(const float *cpu_out, const float *gpu_out, int count,
