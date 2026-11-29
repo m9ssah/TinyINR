@@ -3,7 +3,7 @@
 
 #include <cmath>
 #include <cub/cub.cuh>
-#include <curand_kernel.h>
+#include "kernel/philox.cuh"
 
 namespace {
 void validateConfig(const SamplingConfig &config) {
@@ -87,18 +87,21 @@ __global__ void draw(const double *cdf, const double *probabilities, int64_t *in
     uint64_t step, bool uniform, const double *uniforms, int *status) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= draws) return;
-  curandStatePhilox4_32_10_t rng;
-  const uint64_t sequence = (step << 32) | (uint64_t(i) << 2);
-  curand_init(seed, sequence, 0, &rng);
+  const uint64_t index = uint64_t(i) << 2; // domain 0: coordinate selection
   int selected;
   if (uniform) {
     const unsigned bound = static_cast<unsigned>(N);
     const unsigned threshold = (0u-bound)%bound;
     unsigned value;
-    do { value = curand(&rng); } while (value < threshold);
+    uint64_t attempt = 0;
+    do {
+      if (attempt > UINT32_MAX) { atomicExch(status, 1); return; }
+      value = philox_sample(seed, index, (step << 32) | attempt++, 10).x;
+    } while (value < threshold);
     selected = static_cast<int>(value%bound);
   } else {
-    const double u = uniforms ? uniforms[i] : 1.0-curand_uniform_double(&rng);
+    const auto random = philox_sample(seed, index, step << 32, 10);
+    const double u = uniforms ? uniforms[i] : uint2_to_uniform_double(random.x, random.y);
     const int base = (i/K)*N;
     int lo=0, hi=N;
     while (lo < hi) {

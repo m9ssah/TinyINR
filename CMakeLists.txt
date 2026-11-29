@@ -184,6 +184,9 @@ if(CMAKE_CUDA_COMPILER)
     )
     set_target_properties(sampling_kernels PROPERTIES CUDA_STANDARD 17)
     target_link_libraries(sampling_kernels PUBLIC kernels)
+    add_executable(test_philox_cuda tests/test_philox_cuda.cu)
+    target_link_libraries(test_philox_cuda PRIVATE kernels)
+
     add_executable(test_coordinate_sampler_cuda tests/test_coordinate_sampler_cuda.cu)
     target_link_libraries(test_coordinate_sampler_cuda PRIVATE sampling_kernels)
 

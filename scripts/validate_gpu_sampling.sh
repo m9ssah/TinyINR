@@ -24,7 +24,7 @@ cpu_tests=(test_ppm test_fourier_embedding_tensor test_attention test_attention_
   test_mlp_forward test_loss test_cicfm test_mlp_backward test_training_debug
   test_train_step test_full_size_baseline test_coordinate_sampler test_coordinate_batch
   test_sampled_train_step)
-gpu_tests=(test_fourier_embedding_cuda test_cpu_cuda_parity test_silu_cuda
+gpu_tests=(test_philox_cuda test_fourier_embedding_cuda test_cpu_cuda_parity test_silu_cuda
   test_mlp_forward_cuda test_mse_cuda test_mlp_backward_cuda test_train_step_cuda
   test_train_step_device test_coordinate_gather_cuda test_coordinate_sampler_cuda
   test_coordinate_priority_cuda test_sampled_train_step_cuda test_sampling_evaluation_cuda
@@ -40,7 +40,7 @@ for configuration in Debug Release; do
   python3 "$root/tests/test_adaptive_sampling_benchmark.py" "$build/bench_adaptive_sampling"
 done
 for tool in memcheck racecheck synccheck; do
-  for name in test_train_step_device test_coordinate_gather_cuda test_coordinate_sampler_cuda \
+  for name in test_philox_cuda test_train_step_device test_coordinate_gather_cuda test_coordinate_sampler_cuda \
       test_coordinate_priority_cuda test_sampled_train_step_cuda test_sampling_evaluation_cuda; do
     compute-sanitizer --tool "$tool" --error-exitcode 99 "$output/Debug/$name"
   done

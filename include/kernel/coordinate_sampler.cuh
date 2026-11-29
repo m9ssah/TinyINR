@@ -29,8 +29,9 @@ void freeGpuCoordinateSampler(GpuCoordinateSampler &sampler);
 // negative priorities or numerically collapsed positive CDF intervals.
 void gpuCoordinateSamplingProbabilities(GpuCoordinateSampler &sampler);
 
-// With replacement. Stateless Philox mapping: (step<<32)|(draw<<2)|domain,
-// domain 0 for selection; 1/2 reserved for later noise/time. step <= UINT32_MAX,
+// With replacement. Harness Philox4x32-10: index=(draw<<2)|domain,
+// counter step=(training_step<<32)|rejection_attempt. Domains 0/1/2 select
+// coordinates/noise/time; noise/time use attempt 0. training_step <= UINT32_MAX,
 // B*K < 2^30. Same inputs/seed/step replay on the same toolchain/device.
 // eta=1 uses rejection-based bounded integers, with no CDF construction.
 // Optional borrowed uniforms [B,K] in [0,1) isolate adaptive search in tests;

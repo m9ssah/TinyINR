@@ -1,7 +1,7 @@
 #include "kernel/sampled_train_step.cuh"
 
 #include <cmath>
-#include <curand_kernel.h>
+#include "kernel/philox.cuh"
 
 #include "kernel/coordinate_gather.cuh"
 #include "kernel/sampling_utils.cuh"
@@ -18,14 +18,10 @@ __global__ void cicfmProbes(float *z0, float *t, int values, int rows,
     if (i < rows) t[i] = 0.5f;
     return;
   }
-  curandStatePhilox4_32_10_t rng;
-  const uint64_t base = (step << 32) | (uint64_t(i) << 2);
-  curand_init(seed, base | 1, 0, &rng);
-  z0[i] = float(curand(&rng) >> 8) * (1.0f / 16777216.0f);
-  if (i < rows) {
-    curand_init(seed, base | 2, 0, &rng);
-    t[i] = float(curand(&rng) >> 8) * (1.0f / 16777216.0f);
-  }
+  const uint64_t index = uint64_t(i) << 2;
+  z0[i] = uint_to_uniform_float(philox_sample(seed, index | 1, step << 32, 10).x);
+  if (i < rows)
+    t[i] = uint_to_uniform_float(philox_sample(seed, index | 2, step << 32, 10).x);
 }
 
 __global__ void validateSelection(const int64_t *indices, const double *probabilities,
