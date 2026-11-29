@@ -14,8 +14,7 @@ static std::string tmpPath(const char *name) {
 }
 
 static void writeRaw(const std::string &path, const std::string &bytes) {
-  FILE *f = nullptr;
-  fopen_s(&f, path.c_str(), "wb");
+  FILE *f = std::fopen(path.c_str(), "wb");
   assert(f);
   fwrite(bytes.data(), 1, bytes.size(), f);
   fclose(f);
@@ -162,8 +161,7 @@ int main() {
   assert(throws(writeOneChannel));
   assert(throws(writeSizeMismatch));
 
-  FILE *leftover = nullptr;
-  fopen_s(&leftover, tmpPath("one_channel").c_str(), "rb");
+  FILE *leftover = std::fopen(tmpPath("one_channel").c_str(), "rb");
   assert(leftover == nullptr);
 
   std::cout << "test_ppm PASS\n";

@@ -105,12 +105,13 @@ target_link_libraries(test_sampled_train_step PRIVATE tinyinr_core)
 
 
 add_executable(train_adaptive_sampling examples/train_adaptive_sampling.cpp)
-target_link_libraries(train_adaptive_sampling PRIVATE tinyinr_core)
+target_link_libraries(train_adaptive_sampling PRIVATE tinyinr_core tinyinr_io)
 target_compile_definitions(train_adaptive_sampling PRIVATE TINYINR_BUILD_TYPE="$<CONFIG>")
 
 if(CMAKE_CUDA_COMPILER)
     # CUDA kernel library:
     add_library(kernels STATIC
+        src/kernels/coordinate_gather.cu
         src/kernels/coordinate_embedding.cu
         src/kernels/silu.cu
         src/kernels/linear_forward.cu
@@ -170,6 +171,31 @@ if(CMAKE_CUDA_COMPILER)
     target_link_libraries(test_train_step_cuda PRIVATE kernels tinyinr_core)
     target_include_directories(test_train_step_cuda PRIVATE src/kernels)
 
+    add_executable(test_train_step_device tests/test_train_step_device.cu)
+    target_link_libraries(test_train_step_device PRIVATE kernels)
+
+    add_executable(test_coordinate_gather_cuda tests/test_coordinate_gather_cuda.cu)
+    target_link_libraries(test_coordinate_gather_cuda PRIVATE kernels)
+
+    add_library(sampling_kernels STATIC
+        src/kernels/coordinate_sampler.cu
+        src/kernels/coordinate_priority.cu
+        src/kernels/sampled_train_step.cu
+    )
+    set_target_properties(sampling_kernels PROPERTIES CUDA_STANDARD 17)
+    target_link_libraries(sampling_kernels PUBLIC kernels)
+    add_executable(test_philox_cuda tests/test_philox_cuda.cu)
+    target_link_libraries(test_philox_cuda PRIVATE kernels)
+
+    add_executable(test_coordinate_sampler_cuda tests/test_coordinate_sampler_cuda.cu)
+    target_link_libraries(test_coordinate_sampler_cuda PRIVATE sampling_kernels)
+
+    add_executable(test_coordinate_priority_cuda tests/test_coordinate_priority_cuda.cu)
+    target_link_libraries(test_coordinate_priority_cuda PRIVATE sampling_kernels)
+
+    add_executable(test_sampled_train_step_cuda tests/test_sampled_train_step_cuda.cu)
+    target_link_libraries(test_sampled_train_step_cuda PRIVATE sampling_kernels)
+
     add_executable(test_adamw_cuda
         tests/test_adamw_cuda.cu
     )
@@ -198,6 +224,17 @@ if(CMAKE_CUDA_COMPILER)
     )
     target_link_libraries(bench_train_step PRIVATE kernels)
     target_include_directories(bench_train_step PRIVATE src/kernels)
+
+    add_executable(test_sampling_evaluation_cuda tests/test_sampling_evaluation_cuda.cu)
+    target_link_libraries(test_sampling_evaluation_cuda PRIVATE sampling_kernels tinyinr_io)
+
+    add_executable(train_adaptive_sampling_cuda examples/train_adaptive_sampling_cuda.cu)
+    target_link_libraries(train_adaptive_sampling_cuda PRIVATE sampling_kernels tinyinr_io)
+    target_compile_definitions(train_adaptive_sampling_cuda PRIVATE TINYINR_BUILD_TYPE="$<CONFIG>")
+
+    add_executable(bench_adaptive_sampling benchmarks/bench_adaptive_sampling.cu)
+    target_link_libraries(bench_adaptive_sampling PRIVATE sampling_kernels tinyinr_io)
+    target_compile_definitions(bench_adaptive_sampling PRIVATE TINYINR_BUILD_TYPE="$<CONFIG>")
 
     add_executable(overfit_image examples/overfit_image.cu)
     target_link_libraries(overfit_image PRIVATE kernels tinyinr_core tinyinr_io)

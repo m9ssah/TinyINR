@@ -47,3 +47,9 @@ __device__ __forceinline__ uint4_rng philox_sample(uint64_t seed,
 __device__ __forceinline__ float uint_to_uniform_float(uint32_t x) {
   return (x >> 8) * (1.0f / 16777216.0f); // uses top 24 bits of x
 }
+
+// 53 random bits, exactly representable in double, including 0 and excluding 1.
+__device__ __forceinline__ double uint2_to_uniform_double(uint32_t x, uint32_t y) {
+  return (double(x >> 5) * 67108864.0 + double(y >> 6)) *
+         (1.0 / 9007199254740992.0);
+}
