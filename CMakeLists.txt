@@ -229,6 +229,10 @@ if(CMAKE_CUDA_COMPILER)
     target_link_libraries(train_adaptive_sampling_cuda PRIVATE sampling_kernels tinyinr_io)
     target_compile_definitions(train_adaptive_sampling_cuda PRIVATE TINYINR_BUILD_TYPE="$<CONFIG>")
 
+    add_executable(bench_adaptive_sampling benchmarks/bench_adaptive_sampling.cu)
+    target_link_libraries(bench_adaptive_sampling PRIVATE sampling_kernels tinyinr_io)
+    target_compile_definitions(bench_adaptive_sampling PRIVATE TINYINR_BUILD_TYPE="$<CONFIG>")
+
     add_executable(overfit_image examples/overfit_image.cu)
     target_link_libraries(overfit_image PRIVATE kernels tinyinr_core tinyinr_io)
 endif()

@@ -25,6 +25,7 @@ public:
       require(p.first.shape() == shape && shape[2] == model.input_dim &&
               p.second.shape() == std::vector<int64_t>({shape[0],shape[1],model.output_dim}),
               "Evaluation probe shape mismatch");
+    inputs_.reserve(probes.size()); targets_.reserve(probes.size());
     cache_ = allocForwardCache(model, rows);
     loss_ = cuda_alloc(1);
     for (const auto &p : probes) {
