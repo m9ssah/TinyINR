@@ -15,7 +15,7 @@ void parity(int B, int N, int K, int D, int C, int F) {
   std::vector<int64_t> indices(B*K);
   for (int i=0; i<B*K; ++i) indices[i] = (i%3 == 0) ? N-1 : (i%N);
   auto gathered = gatherCoordinateBatch(CoordinateBatch(coords, values), indices, K);
-  auto reference = fourierEmbedding(gathered.coordinates(), F);
+  auto reference = fourierEmbedding(gathered.coordinates().reshape({B*K,D}), F);
   Buffer<float> dc(std::vector<float>(coords.data(),coords.data()+coords.numel()));
   Buffer<float> dv(std::vector<float>(values.data(),values.data()+values.numel()));
   Buffer<int64_t> di(indices);

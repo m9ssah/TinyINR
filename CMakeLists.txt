@@ -180,6 +180,7 @@ if(CMAKE_CUDA_COMPILER)
     add_library(sampling_kernels STATIC
         src/kernels/coordinate_sampler.cu
         src/kernels/coordinate_priority.cu
+        src/kernels/sampled_train_step.cu
     )
     set_target_properties(sampling_kernels PROPERTIES CUDA_STANDARD 17)
     target_link_libraries(sampling_kernels PUBLIC kernels)
@@ -188,6 +189,9 @@ if(CMAKE_CUDA_COMPILER)
 
     add_executable(test_coordinate_priority_cuda tests/test_coordinate_priority_cuda.cu)
     target_link_libraries(test_coordinate_priority_cuda PRIVATE sampling_kernels)
+
+    add_executable(test_sampled_train_step_cuda tests/test_sampled_train_step_cuda.cu)
+    target_link_libraries(test_sampled_train_step_cuda PRIVATE sampling_kernels)
 
     add_executable(test_adamw_cuda
         tests/test_adamw_cuda.cu
