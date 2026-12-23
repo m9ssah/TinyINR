@@ -13,6 +13,7 @@ struct GpuTrainContext {
   float *d_zt;       // kernel assembly (cicfm output)  current position
   float *d_velocity; // kernel assembly (cicfm output)
   float *d_loss;     // [1]
+  float *h_loss;     // [1] pinned host copy of d_loss
   int rows;
   int feature_dim;
   int channels;

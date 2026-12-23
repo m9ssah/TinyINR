@@ -120,6 +120,7 @@ void overfitImage(const Options &o) {
   AdamWConfig opt;
   opt.lr = o.lr;
   Image recon = img;
+  float *pinned_buffer = cuda_alloc_pinned(recon.data.size());
 
   const double thresholds[] = {20.0, 25.0, 30.0};
   double time_to[] = {-1.0, -1.0, -1.0};
@@ -135,7 +136,11 @@ void overfitImage(const Options &o) {
       const float loss = gpuReadLoss(ctx);
       train_ms += msSince(seg_start);
 
-      cuda_d2h(recon.data.data(), ctx.cache.output, recon.data.size());
+      cuda_d2h_async(pinned_buffer, ctx.cache.output, recon.data.size(),
+                     ctx.stream);
+      CUDA_CHECK(cudaStreamSynchronize(ctx.stream));
+      std::copy(pinned_buffer, pinned_buffer + recon.data.size(),
+                recon.data.begin());
       const double psnr_clamped = clampedPsnr(recon.data, img.data);
 
       std::fprintf(csv, "%d,%.3f,%.8f,%.4f,%.4f\n", step, train_ms, loss,
@@ -156,6 +161,8 @@ void overfitImage(const Options &o) {
       seg_start = std::chrono::steady_clock::now();
     }
   }
+
+  cuda_free_pinned(pinned_buffer);
   std::fclose(csv);
 
   std::printf("\nfinal: loss %.6f, psnr %.2f dB, %.2f ms/step over %d steps\n",

@@ -22,6 +22,7 @@ GpuTrainContext createGpuTrainContext(const Mlp &model, const MlpConfig &config,
   ctx.d_zt = cuda_alloc(static_cast<size_t>(rows) * channels);
   ctx.d_velocity = cuda_alloc(static_cast<size_t>(rows) * channels);
   ctx.d_loss = cuda_alloc(1);
+  ctx.h_loss = cuda_alloc_pinned(1);
   ctx.rows = rows;
   ctx.feature_dim = feature_dim;
   ctx.channels = channels;
@@ -39,6 +40,7 @@ void freeGpuTrainContext(GpuTrainContext &ctx) {
   cudaFree(ctx.d_zt);
   cudaFree(ctx.d_velocity);
   cudaFree(ctx.d_loss);
+  cuda_free_pinned(ctx.h_loss);
   cudaStreamDestroy(ctx.stream);
 }
 
@@ -99,8 +101,8 @@ void gpuUploadTrainData(GpuTrainContext &ctx, const Tensor &features,
         "gpuUploadTrainData: features/targets don't match context shape");
   }
 
-  cuda_h2d(ctx.cache.input, features.data(), feature_count);
-  cuda_h2d(ctx.d_targets, targets.data(), target_count);
+  cuda_h2d_async(ctx.cache.input, features.data(), feature_count, ctx.stream);
+  cuda_h2d_async(ctx.d_targets, targets.data(), target_count, ctx.stream);
 }
 
 void gpuTrainStepResident(GpuTrainContext &ctx, GpuAdamW &adamw,
@@ -110,7 +112,7 @@ void gpuTrainStepResident(GpuTrainContext &ctx, GpuAdamW &adamw,
 }
 
 float gpuReadLoss(const GpuTrainContext &ctx) {
-  float loss_sum = 0.0f;
-  cuda_d2h(&loss_sum, ctx.d_loss, 1);
-  return loss_sum / static_cast<float>(ctx.rows * ctx.channels);
+  cuda_d2h_async(ctx.h_loss, ctx.d_loss, 1, ctx.stream);
+  CUDA_CHECK(cudaStreamSynchronize(ctx.stream));
+  return *(ctx.h_loss) / static_cast<float>(ctx.rows * ctx.channels);
 }
