@@ -62,7 +62,7 @@ void gpuCicfmNoise(float *d_z0, float *d_t, uint64_t seed, uint64_t step,
                    int rows, int channels, cudaStream_t stream) {
 
   if (channels > 3) {
-    throw std::invalid_argument("gpuCicfmNoise: at most 3 channels")
+    throw std::invalid_argument("gpuCicfmNoise: at most 3 channels");
   }
   cicfm_noise_kernel<<<compute_grid_size(rows), THREADS_PER_BLOCK, 0, stream>>>(
       d_z0, d_t, seed, step, rows, channels);

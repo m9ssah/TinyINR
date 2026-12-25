@@ -18,16 +18,17 @@ struct GpuTrainContext {
   int feature_dim;
   int channels;
   cudaStream_t stream;
+  LossMode mode;
 };
 
 GpuTrainContext createGpuTrainContext(const Mlp &model, const MlpConfig &config,
                                       int rows, int feature_dim, int channels);
 
 void gpuUploadTrainData(GpuTrainContext &ctx, const Tensor &features,
-                        const Tensor &targets);
+                        const Tensor &targets, LossMode mode = LossMode::MSE);
 
 void gpuTrainStepResident(GpuTrainContext &ctx, GpuAdamW &adamw,
-                          const AdamWConfig &cfg);
+                          const AdamWConfig &cfg, uint64_t noise_seed = 0);
 
 float gpuReadLoss(const GpuTrainContext &ctx);
 
@@ -36,3 +37,8 @@ void freeGpuTrainContext(GpuTrainContext &ctx);
 float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
                    const Tensor &targets, const Tensor *z0, const Tensor *t,
                    float lr);
+
+void gpuForwardBackward(GpuTrainContext &ctx, const float *loss_target);
+
+const float *gpuPrepareBatch(GpuTrainContext &ctx, uint64_t noise_seed,
+                             uint64_t step);
