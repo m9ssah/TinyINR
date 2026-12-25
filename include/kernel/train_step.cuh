@@ -8,8 +8,8 @@ struct GpuTrainContext {
   GpuForwardCache cache;
   float *d_features; // [rows, feature_dim]
   float *d_targets;  // [rows, channels]
-  float *d_z0;       // uploaded per step (cicfm input) starting point
-  float *d_t;        // uploaded per step (cicfm input) time/clock
+  float *d_z0;       // noise per step (cicfm input) starting point
+  float *d_t;        // noise per step (cicfm input) time/clock
   float *d_zt;       // kernel assembly (cicfm output)  current position
   float *d_velocity; // kernel assembly (cicfm output)
   float *d_loss;     // [1]
