@@ -1,5 +1,6 @@
 #undef NDEBUG
 #include <cassert>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <random>
@@ -10,6 +11,7 @@
 
 #include "kernel/cuda_utils.cuh"
 #include "kernel/train_step.cuh"
+#include "training/train_step.h"
 
 namespace {
 
@@ -63,11 +65,12 @@ std::vector<float> downloadWeights(const GpuMlp &mlp) {
 }
 
 // catches features/targets uploaded into the wrong buffer or layout
-void testStepZeroMatchesEagerPath(const MlpConfig &config, const Data &data) {
-  GpuTrainContext eager = createGpuTrainContext(createMlp(config, 42), config,
-                                                kRows, kFeatureDim, kChannels);
-  const float eager_loss = gpuTrainStep(eager, LossMode::MSE, data.features,
-                                        data.targets, nullptr, nullptr, 1e-3f);
+void testStepZeroMatchesCpu(const MlpConfig &config, const Data &data) {
+  Mlp cpu_model = createMlp(config, 42);
+  const TrainStepConfig cpu_config{LossMode::MSE, 2,    kChannels, 8,
+                                   1e-3f,         true, 42};
+  const float cpu_loss =
+      trainStep(cpu_model, data.features, data.targets, cpu_config).loss;
 
   GpuTrainContext resident = createGpuTrainContext(
       createMlp(config, 42), config, kRows, kFeatureDim, kChannels);
@@ -76,12 +79,11 @@ void testStepZeroMatchesEagerPath(const MlpConfig &config, const Data &data) {
   gpuTrainStepResident(resident, adamw, AdamWConfig{});
   const float resident_loss = gpuReadLoss(resident);
 
-  assert(std::memcmp(&eager_loss, &resident_loss, sizeof(float)) == 0);
+  assert(std::fabs(cpu_loss - resident_loss) <= 1e-5f * std::fabs(cpu_loss));
 
   freeGpuAdamW(adamw);
   freeGpuTrainContext(resident);
-  freeGpuTrainContext(eager);
-  std::cout << "  step-0 loss matches gpuTrainStep bit-for-bit: ok\n";
+  std::cout << "  step-0 loss matches trainStep: ok\n";
 }
 
 void testUploadOnceEqualsUploadEveryStep(const MlpConfig &config,
@@ -172,7 +174,7 @@ int main() {
   const MlpConfig config = makeBaselineMlpConfig(kFeatureDim, kChannels);
   const Data data = makeData();
 
-  testStepZeroMatchesEagerPath(config, data);
+  testStepZeroMatchesCpu(config, data);
   testUploadOnceEqualsUploadEveryStep(config, data);
   testLossDecreases(config, data);
   testUploadRejectsMismatches(config, data);

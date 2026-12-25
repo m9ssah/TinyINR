@@ -1,3 +1,4 @@
+#undef NDEBUG
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -9,8 +10,10 @@
 #include "training/loss.h"
 #include "training/train_step.h"
 
+#include "kernel/cicfm.cuh"
 #include "kernel/cuda_utils.cuh"
 #include "kernel/train_step.cuh"
+#include "optim/sgd.cuh"
 
 namespace {
 
@@ -68,12 +71,23 @@ void run_mode(LossMode mode, const char *name) {
   GpuTrainContext ctx =
       createGpuTrainContext(gpu_model, config, kRows, kFeatureDim, kChannels);
 
+  gpuUploadTrainData(ctx, features, targets, mode);
+  const float *loss_target = ctx.d_targets;
+  if (cicfm) {
+    cuda_h2d(ctx.d_z0, z0.data(), static_cast<size_t>(kRows) * kChannels);
+    cuda_h2d(ctx.d_t, t.data(), static_cast<size_t>(kRows));
+    gpuCicfmAssembly(ctx.d_features, ctx.d_z0, ctx.d_targets, ctx.d_t, ctx.d_zt,
+                     ctx.d_velocity, ctx.cache.input, kRows, kFeatureDim,
+                     kChannels, ctx.stream);
+    loss_target = ctx.d_velocity;
+  }
+
   std::cout << name << "\n";
   for (int step = 0; step < kSteps; step++) {
     TrainStepResult cpu = trainStep(cpu_model, features, targets, cpu_config);
-    float gpu_loss =
-        gpuTrainStep(ctx, mode, features, targets, cicfm ? &z0 : nullptr,
-                     cicfm ? &t : nullptr, kLr);
+    gpuForwardBackward(ctx, loss_target);
+    gpuSgdStep(ctx.mlp, kLr, ctx.stream);
+    float gpu_loss = gpuReadLoss(ctx);
 
     // input contract parity
     if (step == 0 && cicfm) {

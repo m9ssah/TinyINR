@@ -34,10 +34,6 @@ float gpuReadLoss(const GpuTrainContext &ctx);
 
 void freeGpuTrainContext(GpuTrainContext &ctx);
 
-float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
-                   const Tensor &targets, const Tensor *z0, const Tensor *t,
-                   float lr);
-
 void gpuForwardBackward(GpuTrainContext &ctx, const float *loss_target);
 
 const float *gpuPrepareBatch(GpuTrainContext &ctx, uint64_t noise_seed,

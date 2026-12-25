@@ -1,6 +1,5 @@
 #include "kernel/train_step.cuh"
 
-#include <cassert>
 #include <stdexcept>
 
 #include "kernel/cicfm.cuh"
@@ -8,7 +7,6 @@
 #include "kernel/mlp_backward.cuh"
 #include "kernel/mlp_forward.cuh"
 #include "kernel/mse.cuh"
-#include "optim/sgd.cuh"
 
 GpuTrainContext createGpuTrainContext(const Mlp &model, const MlpConfig &config,
                                       int rows, int feature_dim, int channels) {
@@ -42,36 +40,6 @@ void freeGpuTrainContext(GpuTrainContext &ctx) {
   cudaFree(ctx.d_loss);
   cuda_free_pinned(ctx.h_loss);
   cudaStreamDestroy(ctx.stream);
-}
-
-float gpuTrainStep(GpuTrainContext &ctx, LossMode mode, const Tensor &features,
-                   const Tensor &targets, const Tensor *z0, const Tensor *t,
-                   float lr) { // TODO: will retire this soon
-  const int rows = ctx.rows;
-  const int out_count = rows * ctx.channels;
-
-  // choose the model input and the loss target
-  const float *loss_target;
-  if (mode == LossMode::CICFM) {
-    assert(z0 != nullptr && t != nullptr);
-    cuda_h2d(ctx.d_targets, targets.data(), static_cast<size_t>(out_count));
-    cuda_h2d(ctx.d_features, features.data(),
-             static_cast<size_t>(rows) * ctx.feature_dim);
-    cuda_h2d(ctx.d_z0, z0->data(), static_cast<size_t>(out_count));
-    cuda_h2d(ctx.d_t, t->data(), static_cast<size_t>(rows));
-    gpuCicfmAssembly(ctx.d_features, ctx.d_z0, ctx.d_targets, ctx.d_t, ctx.d_zt,
-                     ctx.d_velocity, ctx.cache.input, rows, ctx.feature_dim,
-                     ctx.channels, ctx.stream);
-    loss_target = ctx.d_velocity;
-  } else {
-    assert(z0 == nullptr && t == nullptr);
-    gpuUploadTrainData(ctx, features, targets);
-    loss_target = ctx.d_targets;
-  }
-
-  gpuForwardBackward(ctx, loss_target);
-  gpuSgdStep(ctx.mlp, lr, ctx.stream);
-  return gpuReadLoss(ctx);
 }
 
 void gpuUploadTrainData(GpuTrainContext &ctx, const Tensor &features,
