@@ -24,3 +24,11 @@ __global__ void linear_backward_weight_kernel(const float *d_upstream,
 __global__ void linear_backward_bias_kernel(const float *d_upstream,
                                             float *d_grad_bias, int rows,
                                             int out_dim);
+
+// linear_forward_kernel is tiled
+//  one block per TILE_SIZE x TILE_SIZE patch of
+//  the output, so it needs a 2D launch. silu_kernel stays elementwise and 1D
+inline dim3 tiled_grid(int rows, int out_dim) {
+  return dim3((out_dim + TILE_SIZE - 1) / TILE_SIZE,
+              (rows + TILE_SIZE - 1) / TILE_SIZE);
+}
