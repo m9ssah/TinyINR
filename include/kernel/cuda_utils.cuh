@@ -1,9 +1,12 @@
 #pragma once
 
 #include <cuda_runtime.h>
+#include <limits>
 #include <math.h>
+#include <stdexcept>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 
 // usage example: CUDA_CHECK(cudaMalloc(...));
 #define CUDA_CHECK(call)                                                       \
@@ -43,14 +46,43 @@ inline float *cuda_alloc(size_t count) {
   return ptr;
 }
 
+inline float *cuda_alloc_pinned(size_t count) {
+  float *ptr = nullptr;
+  CUDA_CHECK(cudaMallocHost((void **)&ptr, count * sizeof(float)));
+  return ptr;
+}
+
 inline void cuda_h2d(float *d_dst, const float *h_src, size_t count) {
   CUDA_CHECK(
       cudaMemcpy(d_dst, h_src, count * sizeof(float), cudaMemcpyHostToDevice));
 }
 
+inline void cuda_h2d_async(float *d_dst, const float *h_src, size_t count,
+                           cudaStream_t stream) {
+  CUDA_CHECK(cudaMemcpyAsync(d_dst, h_src, count * sizeof(float),
+                             cudaMemcpyHostToDevice, stream));
+}
+
 inline void cuda_d2h(float *h_dst, const float *d_src, size_t count) {
   CUDA_CHECK(
       cudaMemcpy(h_dst, d_src, count * sizeof(float), cudaMemcpyDeviceToHost));
+}
+
+inline void cuda_d2h_async(float *h_dst, const float *d_src, size_t count,
+                           cudaStream_t stream) {
+  CUDA_CHECK(cudaMemcpyAsync(h_dst, d_src, count * sizeof(float),
+                             cudaMemcpyDeviceToHost, stream));
+}
+
+inline void cuda_free_pinned(float *p) { CUDA_CHECK(cudaFreeHost(p)); }
+
+inline int int64t_to_int(int64_t in, const char *name = "value") {
+  if (in > std::numeric_limits<int>::max() ||
+      in < std::numeric_limits<int>::min()) {
+    throw std::overflow_error(std::string(name) + " = " + std::to_string(in) +
+                              " does not fit in int");
+  }
+  return static_cast<int>(in);
 }
 
 inline bool check_parity(const float *cpu_out, const float *gpu_out, int count,

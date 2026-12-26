@@ -39,7 +39,8 @@ __global__ void adam_weight_kernel(float *d_w, float *d_w_T,
 __global__ void adam_bias_kernel(float *d_b, const float *d_grad, float *d_m,
                                  float *d_v, AdamWStepParams p, int n);
 
-void gpuAdamWStep(GpuMlp &mlp, GpuAdamW &adamw, const AdamWConfig &cfg);
+void gpuAdamWStep(GpuMlp &mlp, GpuAdamW &adamw, const AdamWConfig &cfg,
+                  cudaStream_t stream = 0);
 
 inline GpuAdamW createGpuAdamW(const GpuMlp &mlp) {
   GpuAdamW adamw;
@@ -54,7 +55,7 @@ inline GpuAdamW createGpuAdamW(const GpuMlp &mlp) {
     state.v_w = cuda_alloc(w_count);
     state.m_b = cuda_alloc(b_count);
     state.v_b = cuda_alloc(b_count);
-    
+
     // need to memset to 0 because adamwUpdate uses the previous m and v values
     CUDA_CHECK(cudaMemset(state.m_w, 0, w_count * sizeof(float)));
     CUDA_CHECK(cudaMemset(state.v_w, 0, w_count * sizeof(float)));

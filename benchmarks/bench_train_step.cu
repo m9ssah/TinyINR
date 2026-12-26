@@ -79,17 +79,23 @@ int main() {
 
       Tensor features = sampleUniform({B, N, feature_dim}, -1.0f, 1.0f, 7);
       Tensor targets = sampleUniform({B, N, CHANNELS}, 0.0f, 1.0f, 8);
-      Tensor z0 = sampleUniform({B, N, CHANNELS}, -1.0f, 1.0f, 9);
-      Tensor t = sampleUniform({B, N, 1}, 0.0f, 1.0f, 10);
-
-      // CICFM input statistics required by the benchmark contract.
-      const float stat_mean_t = cicfm ? mean_of(t) : NAN;
-      const float stat_mean_vel = cicfm ? mean_abs(targets, z0) : NAN;
 
       GpuTrainContext ctx =
           createGpuTrainContext(gpu_model, config, rows, feature_dim, CHANNELS);
-      gpuTrainStep(ctx, mode, features, targets, cicfm ? &z0 : nullptr,
-                   cicfm ? &t : nullptr, LR);
+      GpuAdamW adamw = createGpuAdamW(ctx.mlp);
+      gpuUploadTrainData(ctx, features, targets, mode);
+      gpuTrainStepResident(ctx, adamw, AdamWConfig{});
+
+      float stat_mean_t = NAN;
+      float stat_mean_vel = NAN;
+      if (cicfm) {
+        Tensor z0({B, N, CHANNELS});
+        Tensor t({B, N, 1});
+        cuda_d2h(z0.data(), ctx.d_z0, static_cast<size_t>(rows) * CHANNELS);
+        cuda_d2h(t.data(), ctx.d_t, static_cast<size_t>(rows));
+        stat_mean_t = mean_of(t);
+        stat_mean_vel = mean_abs(targets, z0);
+      }
 
       std::vector<float> assembly, forward, loss_ms, backward, step;
       std::vector<float> losses;
@@ -97,11 +103,9 @@ int main() {
       const float *loss_target = cicfm ? ctx.d_velocity : ctx.d_targets;
       const int out_count = rows * CHANNELS;
       for (int trial = 0; trial < NUM_TRIALS; trial++) {
-        float loss = 0.0f;
-        step.push_back(time_gpu(flusher, [&] {
-          loss = gpuTrainStep(ctx, mode, features, targets,
-                              cicfm ? &z0 : nullptr, cicfm ? &t : nullptr, LR);
-        }));
+        step.push_back(time_gpu(
+            flusher, [&] { gpuTrainStepResident(ctx, adamw, AdamWConfig{}); }));
+        const float loss = gpuReadLoss(ctx);
 
         if (cicfm) {
           assembly.push_back(time_gpu(flusher, [&] {
@@ -110,6 +114,7 @@ int main() {
                              ctx.feature_dim, ctx.channels);
           }));
         }
+
         forward.push_back(
             time_gpu(flusher, [&] { gpuMlpForward(ctx.mlp, ctx.cache); }));
         loss_ms.push_back(time_gpu(flusher, [&] {
@@ -131,6 +136,7 @@ int main() {
                     loss_sum / static_cast<float>(NUM_TRIALS), all_finite,
                     cicfm ? median(assembly) : NAN, stat_mean_t, stat_mean_vel,
                     NUM_TRIALS);
+      freeGpuAdamW(adamw);
       freeGpuTrainContext(ctx);
 
       const int cpu_trials = (N > 16384) ? 1 : 3;
