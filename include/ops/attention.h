@@ -2,6 +2,7 @@
 
 #include "ops/coordinate_batch.h"
 #include "tensor.h"
+#include <vector>
 
 /* shapes & math ref:
   Q        = features @ w_Q  + b_Q                 [B, N, D_model]
@@ -38,9 +39,12 @@ struct AttentionInputs {
   Tensor latents;  // [B, L, latent_dim] (kv source)
 };
 
-// generic cross-attention
-Tensor attention(const AttentionWeights &weights, const AttentionInputs &inputs,
-                 const AttentionConfig &config);
+struct AttentionDebug {
+  std::vector<float> Q;
+  std::vector<float> KV;
+  std::vector<float> scores;
+  std::vector<float> heads;
+};
 
 // cross-attention with CoordinateBatch's raw coordinates as queries instead of
 // an embedded feature tensor. config.input_dim must equal batch.coord_dim()
@@ -48,3 +52,7 @@ Tensor latent_to_coordinate_attention(const AttentionWeights &weights,
                                       const CoordinateBatch &batch,
                                       const Tensor &latents,
                                       const AttentionConfig &config);
+
+Tensor attention(const AttentionWeights &weights, const AttentionInputs &inputs,
+                 const AttentionConfig &config,
+                 AttentionDebug *debug = nullptr);

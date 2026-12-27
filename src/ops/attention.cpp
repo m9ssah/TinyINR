@@ -52,8 +52,10 @@ void validate_attention_arguments(const AttentionWeights &weights,
 } // namespace
 
 Tensor attention(const AttentionWeights &weights, const AttentionInputs &inputs,
-                 const AttentionConfig &config) {
+                 const AttentionConfig &config, AttentionDebug *debug) {
   validate_attention_arguments(weights, inputs, config);
+  if (debug)
+    *debug = AttentionDebug();
 
   const int64_t batch_size = inputs.features.shape()[0];         // B
   const int64_t num_points = inputs.features.shape()[1];         // N
@@ -109,6 +111,8 @@ Tensor attention(const AttentionWeights &weights, const AttentionInputs &inputs,
                      keys_values.at({b, l, head_offset + d});
           }
           score *= scale;
+          if (debug)
+            debug->scores.push_back(score);
           probs[static_cast<size_t>(l)] = score;
           max_score = std::max(max_score, score);
         }
@@ -148,6 +152,14 @@ Tensor attention(const AttentionWeights &weights, const AttentionInputs &inputs,
       }
     }
   }
+
+  if (debug) {
+    debug->Q.assign(queries.data(), queries.data() + queries.numel());
+    debug->KV.assign(keys_values.data(),
+                     keys_values.data() + keys_values.numel());
+    debug->heads.assign(heads.data(), heads.data() + heads.numel());
+  }
+
   return output;
 }
 
