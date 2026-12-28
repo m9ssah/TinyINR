@@ -43,14 +43,6 @@ int64_t Tensor::ndim() const { return static_cast<int64_t>(shape_.size()); }
 
 int64_t Tensor::numel() const { return static_cast<int64_t>(data_.size()); }
 
-float &Tensor::at(const std::vector<int64_t> &indices) {
-  return data_[static_cast<size_t>(offset(indices))];
-}
-
-const float &Tensor::at(const std::vector<int64_t> &indices) const {
-  return data_[static_cast<size_t>(offset(indices))];
-}
-
 Tensor Tensor::reshape(const std::vector<int64_t> &new_shape) const {
   if (compute_numel(new_shape) != numel()) {
     throw std::invalid_argument("reshape cannot change the number of elements");
@@ -173,18 +165,3 @@ Tensor::compute_strides(const std::vector<int64_t> &shape) {
   return strides;
 }
 
-int64_t Tensor::offset(const std::vector<int64_t> &indices) const {
-  if (indices.size() != shape_.size()) {
-    throw std::invalid_argument("incorrect number of tensor indices");
-  }
-
-  int64_t flat_index = 0;
-  for (size_t i = 0; i < indices.size(); ++i) {
-    if (indices[i] < 0 || indices[i] >= shape_[i]) {
-      throw std::out_of_range("tensor index out of bounds");
-    }
-    flat_index += indices[i] * strides_[i];
-  }
-
-  return flat_index;
-}
