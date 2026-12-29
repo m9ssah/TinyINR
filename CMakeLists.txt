@@ -122,6 +122,7 @@ if(CMAKE_CUDA_COMPILER)
         src/kernels/cicfm.cu
         src/kernels/train_step.cu
         src/kernels/adamw.cu
+        src/kernels/latent_coordinate_attention.cu
     )
     target_compile_options(kernels PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--generate-line-info>)
     target_include_directories(kernels PUBLIC src/kernels)
