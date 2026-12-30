@@ -66,10 +66,6 @@ AttentionWeights makeWeights() {
         2.0f; // V = 2 * latents (mult by 2 to catch a swap)
   }
 
-  // The K half of b_KV is deliberately left at zero: a key bias adds q.b_K to
-  // every score in a row equally, and softmax is invariant to a constant row
-  // shift, so it can never change the output. The V half is non-zero, which is
-  // what catches the two halves of the fused projection being swapped.
   Tensor b_KV({2 * kModelDim});
   for (int64_t d = 0; d < kModelDim; d++) {
     b_KV.at({kModelDim + d}) = biasV(d);
@@ -273,7 +269,54 @@ int main() {
     }
   }
 
-  // 5. Validation: every rejection branch.
+  // 5. debug tracing, everything must match the closed form above
+  {
+    AttentionDebug debug;
+    (void)attention(weights, {features, latents}, config, &debug);
+    const Tensor traced =
+        attention(weights, {features, latents}, config, &debug);
+    for (int64_t i = 0; i < output.numel(); ++i) {
+      assert(traced.data()[i] == output.data()[i]);
+    }
+
+    assert(debug.Q.size() == 48);      // [B, N, D_model]
+    assert(debug.KV.size() == 128);    // [B, L, 2 * D_model]
+    assert(debug.scores.size() == 48); // [B, H, N, L]
+    assert(debug.heads.size() == 48);  // [B, N, D_model]
+
+    for (int64_t b = 0; b < kBatch; ++b) {
+      for (int64_t l = 0; l < kLatents; ++l) {
+        const float *kv = debug.KV.data() + (b * kLatents + l) * 2 * kModelDim;
+        for (int64_t d = 0; d < kModelDim; ++d) {
+          assertNear(kv[d], latents.at({b, l, d}));
+          assertNear(kv[kModelDim + d],
+                     2.0f * latents.at({b, l, d}) + biasV(d));
+        }
+      }
+      for (int64_t n = 0; n < kPoints; ++n) {
+        const std::vector<float> q = expectedQueries(features, b, n);
+        const float *row = debug.Q.data() + (b * kPoints + n) * kModelDim;
+        const float *heads = debug.heads.data() + (b * kPoints + n) * kModelDim;
+        for (int64_t d = 0; d < kModelDim; ++d) {
+          assertNear(row[d], q[static_cast<size_t>(d)]);
+          assertNear(heads[(d + kModelDim - 1) % kModelDim] + 0.5f * heads[d] +
+                         biasO(d),
+                     output.at({b, n, d}));
+        }
+        // scores[l] = c_b * q_h[l] / sqrt(d_k), and sqrt(d_k) = 2
+        for (int64_t h = 0; h < kHeads; ++h) {
+          for (int64_t l = 0; l < kLatents; ++l) {
+            const int64_t idx = ((b * kHeads + h) * kPoints + n) * kLatents + l;
+            assertNear(debug.scores[static_cast<size_t>(idx)],
+                       latentScale(b) *
+                           q[static_cast<size_t>(h * kHeadDim + l)] / 2.0f);
+          }
+        }
+      }
+    }
+  }
+
+  // 6. validation of rejection branches
   {
     const AttentionInputs inputs{features, latents};
 
