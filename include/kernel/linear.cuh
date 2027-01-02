@@ -1,6 +1,6 @@
 #pragma once
 
-#define TILE_SIZE 16
+#define TILE_SIZE 16 // todo: MIGHT NEED TO BE CHANGED for diff architectures
 
 __global__ void linear_forward_kernel(const float *d_input,
                                       const float *d_weight_T,

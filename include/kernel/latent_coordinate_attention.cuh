@@ -28,9 +28,11 @@ struct GpuAttentionCache {
   int num_heads;
 };
 
+// computes KV = latents * w_KV + b_KV
 void gpuProjectKV(const GpuAttentionWeights &weights, const float *d_latents,
                   const GpuAttentionCache &cache, cudaStream_t stream = 0);
 
+// computes Q = features * w_Q + b_Q
 void gpuAttend(const GpuAttentionWeights &weights, const float *d_features,
                const GpuAttentionCache &cache, cudaStream_t stream = 0);
 
@@ -96,7 +98,8 @@ inline GpuAttentionCache allocAttentionCache(const AttentionConfig &config,
                     cache.points * cache.latents);
   cache.scores = cuda_alloc(scores_count);
 
-  const size_t heads_count = static_cast<size_t>(batch) * points * cache.latent_dim;
+  const size_t heads_count =
+      static_cast<size_t>(batch) * points * cache.latent_dim;
   cache.heads = cuda_alloc(heads_count);
 
   const size_t output_count =
