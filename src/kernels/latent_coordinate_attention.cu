@@ -15,7 +15,7 @@ void gpuProjectKV(const GpuAttentionWeights &weights, const float *d_latents,
 void gpuAttend(const GpuAttentionWeights &weights, const float *d_features,
                const GpuAttentionCache &cache, cudaStream_t stream) {
   const int rows = cache.batch * cache.points;
-  const int out_dim = 2 * cache.latent_dim;
+  const int out_dim = cache.latent_dim;
   dim3 tiled_block(TILE_SIZE, TILE_SIZE);
 
   linear_forward_kernel<<<tiled_grid(rows, out_dim), tiled_block, 0, stream>>>(
